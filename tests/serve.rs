@@ -5,7 +5,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 
 use rstest::rstest;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 const ENTRY_ID: &str = "http-retry-backoff/python";
@@ -49,6 +49,38 @@ fn copy_dir(from: &Path, to: &Path) {
             fs::copy(item.path(), target).unwrap();
         }
     }
+}
+
+const CONFIG_CONCEPT: &str = "\
+title: Load a JSON config file
+summary: Read and parse a JSON config file.
+purpose: Load settings from a JSON file at startup.
+description: Reads the file once; callers retry on their own when it is missing.
+signature: load_config(path) -> dict
+tags: [json, config]
+";
+
+fn add_implementation(root: &Path, concept: &str, language: &str) {
+    let dir = root.join("snippets").join(concept).join(language);
+    copy_dir(
+        &valid_fixture().join("snippets/http-retry-backoff/python"),
+        &dir,
+    );
+    let entry_yaml = dir.join("entry.yaml");
+    let text = fs::read_to_string(&entry_yaml).unwrap();
+    let id = format!("id: {concept}/{language}");
+    fs::write(
+        &entry_yaml,
+        text.replace("id: http-retry-backoff/python", &id),
+    )
+    .unwrap();
+}
+
+fn add_concept(root: &Path, concept: &str, concept_yaml: &str) {
+    let dir = root.join("snippets").join(concept);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("concept.yaml"), concept_yaml).unwrap();
+    add_implementation(root, concept, "python");
 }
 
 fn catalog_repo() -> TempDir {
@@ -292,4 +324,98 @@ fn serve_exits_with_code_2_when_it_cannot_start(
 
     assert_eq!(code, 2, "{stderr}");
     assert!(stderr.contains(expected), "{stderr}");
+}
+
+#[test]
+fn search_returns_matching_entries_with_their_summary_fields() {
+    let repo = catalog_repo();
+    let setup = Setup::new(&repo);
+    let server = setup.start();
+
+    let (status, body) = server.get("/api/search?q=transient%20failures");
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body["results"],
+        json!([{
+            "id": ENTRY_ID,
+            "version": "1.0.0",
+            "purpose": "Retry transient failures without overwhelming the remote service.",
+            "use_when": ["The failure is transient, such as a timeout or a 503."],
+            "avoid_when": ["The operation is not idempotent."],
+            "signature": "retry(operation, attempts, base_delay) -> result",
+        }])
+    );
+}
+
+fn result_ids(body: &Value) -> Vec<&str> {
+    body["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hit| hit["id"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn search_ranks_the_closest_match_first() {
+    let repo = catalog_repo_with(|root| add_concept(root, "json-config", CONFIG_CONCEPT));
+    let setup = Setup::new(&repo);
+    let server = setup.start();
+
+    let (status, body) = server.get("/api/search?q=retry");
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(result_ids(&body), [ENTRY_ID, "json-config/python"]);
+}
+
+#[rstest]
+#[case::language("&language=typescript", &["http-retry-backoff/typescript"])]
+#[case::one_tag("&tags=config", &["json-config/python"])]
+#[case::every_tag_must_match("&tags=http,config", &[])]
+#[case::limit("&limit=1", &[ENTRY_ID])]
+fn search_filters_results(#[case] filter: &str, #[case] expected: &[&str]) {
+    let repo = catalog_repo_with(|root| {
+        add_implementation(root, "http-retry-backoff", "typescript");
+        add_concept(root, "json-config", CONFIG_CONCEPT);
+    });
+    let setup = Setup::new(&repo);
+    let server = setup.start();
+
+    let (status, body) = server.get(&format!("/api/search?q=retry{filter}"));
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(result_ids(&body), expected);
+}
+
+#[rstest]
+#[case::unbalanced_quote("retry%22")]
+#[case::column_filter("purpose:retry")]
+#[case::prefix_star("retr*")]
+#[case::near_group("NEAR(retry%20backoff)")]
+#[case::boolean_operators("retry%20AND%20NOT")]
+#[case::caret("%5Eretry")]
+fn search_treats_fts5_syntax_as_plain_text(#[case] query: &str) {
+    let repo = catalog_repo();
+    let setup = Setup::new(&repo);
+    let server = setup.start();
+
+    let (status, body) = server.get(&format!("/api/search?q={query}"));
+
+    assert_eq!(status, 200, "{body}");
+}
+
+#[test]
+fn search_without_letters_or_digits_is_a_bad_request() {
+    let repo = catalog_repo();
+    let setup = Setup::new(&repo);
+    let server = setup.start();
+
+    let (status, body) = server.get("/api/search?q=%22*%3A%22");
+
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(
+        body["error"],
+        "the query has no letters or digits to search for"
+    );
 }
