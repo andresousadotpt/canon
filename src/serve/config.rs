@@ -25,11 +25,15 @@ pub struct Limits {
     pub burst: NonZeroU32,
 }
 
+const DEFAULT_REQUESTS_PER_MINUTE: u32 = 120;
+const DEFAULT_BURST: u32 = 30;
+
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            requests_per_minute: NonZeroU32::new(120).unwrap_or(NonZeroU32::MIN),
-            burst: NonZeroU32::new(30).unwrap_or(NonZeroU32::MIN),
+            requests_per_minute: NonZeroU32::new(DEFAULT_REQUESTS_PER_MINUTE)
+                .unwrap_or(NonZeroU32::MIN),
+            burst: NonZeroU32::new(DEFAULT_BURST).unwrap_or(NonZeroU32::MIN),
         }
     }
 }

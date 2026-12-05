@@ -21,6 +21,8 @@ const MAX_QUERY_STRING_BYTES: usize = 4096;
 const MAX_QUERY_BYTES: usize = 512;
 const MAX_RESULTS: usize = 50;
 const DEFAULT_LIMIT: usize = 10;
+// The quota refills per minute, so a minute is always long enough to wait.
+const RETRY_AFTER_SECONDS: &str = "60";
 const LIMITER_CLEANUP_INTERVAL: Duration = Duration::from_secs(60);
 
 type Limiter = Arc<DefaultKeyedRateLimiter<IpAddr>>;
@@ -59,9 +61,10 @@ async fn rate_limit(
 ) -> Response {
     if limiter.check_key(&client.ip()).is_err() {
         let mut response = ApiError::TooManyRequests.into_response();
-        response
-            .headers_mut()
-            .insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
+        response.headers_mut().insert(
+            header::RETRY_AFTER,
+            HeaderValue::from_static(RETRY_AFTER_SECONDS),
+        );
         return response;
     }
     next.run(request).await
