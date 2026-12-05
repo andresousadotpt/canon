@@ -2,24 +2,30 @@
 name = "canon"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 description = "Self-hosted catalog of tested, versioned snippets for AI agents"
 license = "MIT"
 repository = "https://github.com/andresousadotpt/canon"
 publish = false
 
 [dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }
 clap = { version = "4.6.10", features = ["derive"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+sha2 = "0.11.3"
 thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+toml = "1.2.3"
 yaml-rust2 = "0.13.2"
 
 [dev-dependencies]
 assert_cmd = "2.2.2"
 rstest = "0.29.1"
 tempfile = "3.27.0"
+ureq = { version = "3.6.0", default-features = false }
 
 [lints.rust]
 unsafe_code = "forbid"
