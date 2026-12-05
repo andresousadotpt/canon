@@ -20,7 +20,7 @@ AI agents regenerate the same code over and over, with varying quality. Canon gi
 
 ## Self-hosting
 
-Point your server at any catalog repo: the reference catalog, [canon-catalog](https://github.com/andresousadotpt/canon-catalog), or your own. Requests never hit the git host; the server serves from its local clone.
+Point your server at any catalog repo: the reference catalog, [canon-catalog](https://github.com/andresousadotpt/canon-catalog), or your own. Requests never hit the git host; the server serves from its local clone. See [docs/serve.md](docs/serve.md) for the config and HTTP API.
 
 ## Releases
 
