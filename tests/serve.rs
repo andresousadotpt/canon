@@ -1,0 +1,273 @@
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::thread;
+
+use rstest::rstest;
+use serde_json::Value;
+use tempfile::TempDir;
+
+const ENTRY_ID: &str = "http-retry-backoff/python";
+const CODE_SHA256: &str = "50615a52f267b399fed6cc579e1a1fc3575ed7e4dece3c34f17454cfecee7b0f";
+
+fn valid_fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/valid")
+}
+
+fn fixture_code() -> String {
+    fs::read_to_string(valid_fixture().join("snippets/http-retry-backoff/python/code.py")).unwrap()
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args([
+            "-c",
+            "user.name=Canon Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .stdout(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?} failed");
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for item in fs::read_dir(from).unwrap() {
+        let item = item.unwrap();
+        let target = to.join(item.file_name());
+        if item.file_type().unwrap().is_dir() {
+            copy_dir(&item.path(), &target);
+        } else {
+            fs::copy(item.path(), target).unwrap();
+        }
+    }
+}
+
+fn catalog_repo() -> TempDir {
+    let repo = TempDir::new().unwrap();
+    copy_dir(&valid_fixture(), repo.path());
+    git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
+    git(repo.path(), &["add", "."]);
+    git(repo.path(), &["commit", "--quiet", "-m", "catalog"]);
+    repo
+}
+
+struct Setup {
+    dir: TempDir,
+    remote: String,
+    env: Vec<(String, String)>,
+}
+
+impl Setup {
+    fn new(repo: &TempDir) -> Self {
+        Self {
+            dir: TempDir::new().unwrap(),
+            remote: repo.path().display().to_string(),
+            env: Vec::new(),
+        }
+    }
+
+    fn data_dir(&self) -> PathBuf {
+        self.dir.path().join("data")
+    }
+
+    fn config_path(&self) -> PathBuf {
+        self.dir.path().join("canon.toml")
+    }
+
+    fn write_config(&self, extra: &str) {
+        let config = format!(
+            "listen = \"127.0.0.1:0\"\ndata_dir = {:?}\n\n[catalog]\nremote = {:?}\n{extra}",
+            self.data_dir().display().to_string(),
+            self.remote,
+        );
+        fs::write(self.config_path(), config).unwrap();
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_canon"));
+        command
+            .arg("serve")
+            .arg("--config")
+            .arg(self.config_path())
+            .envs(self.env.iter().map(|(k, v)| (k, v)));
+        command
+    }
+
+    fn start(&self) -> Server {
+        if !self.config_path().exists() {
+            self.write_config("");
+        }
+        let mut child = self
+            .command()
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stderr = BufReader::new(child.stderr.take().unwrap());
+        let mut seen = String::new();
+        let base = loop {
+            let mut line = String::new();
+            if stderr.read_line(&mut line).unwrap() == 0 {
+                let status = child.wait().unwrap();
+                panic!("canon serve exited ({status}) before listening:\n{seen}");
+            }
+            if let Some(url) = line.trim().strip_prefix("canon serve: listening on ") {
+                break url.to_string();
+            }
+            seen.push_str(&line);
+        };
+        thread::spawn(move || {
+            for line in stderr.lines().map_while(Result::ok) {
+                eprintln!("[canon serve] {line}");
+            }
+        });
+        Server { child, base }
+    }
+
+    fn run_to_exit(&self) -> (i32, String) {
+        let output = self.command().output().unwrap();
+        (
+            output.status.code().unwrap(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    }
+}
+
+struct Server {
+    child: Child,
+    base: String,
+}
+
+impl Server {
+    fn get(&self, path_and_query: &str) -> (u16, Value) {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build()
+            .into();
+        let mut response = agent
+            .get(format!("{}{path_and_query}", self.base))
+            .call()
+            .unwrap();
+        let status = response.status().as_u16();
+        let text = response.body_mut().read_to_string().unwrap();
+        let body = serde_json::from_str(&text)
+            .unwrap_or_else(|e| panic!("response is not JSON ({e}): {text}"));
+        (status, body)
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[test]
+fn get_serves_the_code_with_a_header_pin() {
+    let repo = catalog_repo();
+    let setup = Setup::new(&repo);
+    let server = setup.start();
+
+    let (status, body) = server.get(&format!("/api/get?id={ENTRY_ID}"));
+
+    assert_eq!(status, 200, "{body}");
+    let pin = format!("catalog: http-retry-backoff/python@1.0.0 sha256:{CODE_SHA256}");
+    assert_eq!(body["id"], ENTRY_ID);
+    assert_eq!(body["version"], "1.0.0");
+    assert_eq!(body["pin"], pin);
+    assert_eq!(body["code"], format!("# {pin}\n{}", fixture_code()));
+}
+
+#[test]
+fn get_of_an_unknown_id_is_not_found() {
+    let repo = catalog_repo();
+    let setup = Setup::new(&repo);
+    let server = setup.start();
+
+    let (status, body) = server.get("/api/get?id=no-such-concept/python");
+
+    assert_eq!(status, 404, "{body}");
+    assert_eq!(body["error"], "no entry with that id");
+}
+
+#[test]
+fn index_is_rebuilt_from_the_existing_clone_without_the_remote() {
+    let repo = catalog_repo();
+    let setup = Setup::new(&repo);
+    drop(setup.start());
+    fs::remove_file(setup.data_dir().join("index.sqlite")).unwrap();
+    drop(repo);
+
+    let server = setup.start();
+    let (status, body) = server.get(&format!("/api/get?id={ENTRY_ID}"));
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["version"], "1.0.0");
+}
+
+#[cfg(unix)]
+#[test]
+fn clone_runs_no_git_hooks_from_the_operator_config() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = catalog_repo();
+    let mut setup = Setup::new(&repo);
+    let hooks = setup.dir.path().join("hooks");
+    let marker = setup.dir.path().join("hook-ran");
+    fs::create_dir(&hooks).unwrap();
+    let hook = hooks.join("post-checkout");
+    fs::write(
+        &hook,
+        format!("#!/bin/sh\ntouch {:?}\n", marker.display().to_string()),
+    )
+    .unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    let global = setup.dir.path().join("gitconfig");
+    fs::write(
+        &global,
+        format!("[core]\n\thooksPath = {}\n", hooks.display()),
+    )
+    .unwrap();
+    setup
+        .env
+        .push(("GIT_CONFIG_GLOBAL".into(), global.display().to_string()));
+
+    let server = setup.start();
+    let (status, _) = server.get(&format!("/api/get?id={ENTRY_ID}"));
+
+    assert_eq!(status, 200);
+    assert!(!marker.exists(), "the post-checkout hook ran");
+}
+
+#[rstest]
+#[case::unknown_config_key(|s: &mut Setup| s.write_config("surprise = true\n"), "invalid config")]
+#[case::missing_remote(
+    |s: &mut Setup| {
+        s.remote = s.dir.path().join("missing").display().to_string();
+        s.write_config("");
+    },
+    "git clone failed"
+)]
+fn serve_exits_with_code_2_when_it_cannot_start(
+    #[case] configure: fn(&mut Setup),
+    #[case] expected: &str,
+) {
+    let repo = catalog_repo();
+    let mut setup = Setup::new(&repo);
+    configure(&mut setup);
+
+    let (code, stderr) = setup.run_to_exit();
+
+    assert_eq!(code, 2, "{stderr}");
+    assert!(stderr.contains(expected), "{stderr}");
+}

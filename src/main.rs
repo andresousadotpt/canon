@@ -22,8 +22,12 @@ enum Command {
         /// Root of the catalog checkout (the folder that contains `snippets/`).
         path: PathBuf,
     },
-    /// Serve a catalog over MCP, HTTP and the website (not implemented yet).
-    Serve,
+    /// Serve a catalog over HTTP.
+    Serve {
+        /// Operator config file (TOML).
+        #[arg(long)]
+        config: PathBuf,
+    },
 }
 
 const EXIT_PROBLEMS_FOUND: u8 = 1;
@@ -32,8 +36,15 @@ const EXIT_CANNOT_RUN: u8 = 2;
 fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Validate { path } => validate(&path),
-        Command::Serve => {
-            eprintln!("canon serve is not implemented yet");
+        Command::Serve { config } => serve(&config),
+    }
+}
+
+fn serve(config: &Path) -> ExitCode {
+    match canon::serve::run(config) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("canon serve: {e}");
             ExitCode::from(EXIT_CANNOT_RUN)
         }
     }
