@@ -22,6 +22,7 @@ Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `
 All changes go through pull requests. Don't push to `main`. Creating a branch per PR is expected in this repo.
 
 - **Small PRs.** One reviewable idea per PR, ideally a few hundred lines at most. A PR must pass CI on its own.
+- **Wait for CI before merging.** Merge only when every check on the PR has finished and passed, never while one is pending or failing. After a rebase or retarget, wait for the new run too. A red `main` is fixed first, in its own PR.
 - **PR groups for bigger work.** When a ticket needs more than one PR, split it into a **PR group**: an ordered stack of small PRs, each built on the one before.
   - **Plan the group first.** Before writing code, list the PRs in review order (e.g. 1. core types, 2. behaviour, 3. hardening, 4. docs) and post that list as a comment on the ticket.
   - **Stack the branches.** PR 1 targets `main`; PR 2 targets PR 1's branch; and so on. Name branches `<issue>-<slug>/<n>-<part>`, e.g. `7-sandbox/1-plugin-interface`.
