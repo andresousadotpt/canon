@@ -52,8 +52,13 @@ fn copy_dir(from: &Path, to: &Path) {
 }
 
 fn catalog_repo() -> TempDir {
+    catalog_repo_with(|_| {})
+}
+
+fn catalog_repo_with(edit: impl FnOnce(&Path)) -> TempDir {
     let repo = TempDir::new().unwrap();
     copy_dir(&valid_fixture(), repo.path());
+    edit(repo.path());
     git(repo.path(), &["init", "--quiet", "--initial-branch=main"]);
     git(repo.path(), &["add", "."]);
     git(repo.path(), &["commit", "--quiet", "-m", "catalog"]);
@@ -198,6 +203,23 @@ fn get_of_an_unknown_id_is_not_found() {
 
     assert_eq!(status, 404, "{body}");
     assert_eq!(body["error"], "no entry with that id");
+}
+
+#[test]
+fn entry_in_a_language_without_a_known_comment_syntax_is_not_served() {
+    let repo = catalog_repo_with(|root| {
+        let snippets = root.join("snippets/http-retry-backoff");
+        fs::rename(snippets.join("python"), snippets.join("cobol")).unwrap();
+        let entry_yaml = snippets.join("cobol/entry.yaml");
+        let text = fs::read_to_string(&entry_yaml).unwrap();
+        fs::write(&entry_yaml, text.replace("/python", "/cobol")).unwrap();
+    });
+    let setup = Setup::new(&repo);
+    let server = setup.start();
+
+    let (status, body) = server.get("/api/get?id=http-retry-backoff/cobol");
+
+    assert_eq!(status, 404, "{body}");
 }
 
 #[test]

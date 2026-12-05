@@ -32,7 +32,7 @@ pub struct Indexed {
     pub skipped: Vec<String>,
 }
 
-pub struct CodeRecord {
+pub struct EntryCode {
     pub version: String,
     pub language: String,
     pub code: String,
@@ -85,14 +85,14 @@ impl Index {
         Ok(indexed)
     }
 
-    pub fn code(&self, id: &str) -> Result<Option<CodeRecord>, IndexError> {
+    pub fn code(&self, id: &str) -> Result<Option<EntryCode>, IndexError> {
         let conn = self.open()?;
         let record = conn
             .query_row(
                 "SELECT version, language, code FROM entries WHERE id = ?1",
                 params![id],
                 |row| {
-                    Ok(CodeRecord {
+                    Ok(EntryCode {
                         version: row.get(0)?,
                         language: row.get(1)?,
                         code: row.get(2)?,
