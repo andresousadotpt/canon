@@ -23,7 +23,35 @@ This repo is the **Canon server and validator** (the `canon` binary). Snippets l
 5. **Keep PRs small.** One reviewable idea per PR. Bigger work is split into a **PR group**: an ordered stack of small PRs reviewed and merged bottom first. Each PR body says `Part <n>/<total> of #<issue>` and links the previous and next PR. See the Pull requests rule in [AGENTS.md](AGENTS.md).
 6. **Leave versions and the changelog alone.** Releases set both automatically.
 
-Development setup will be documented here once the first code lands.
+## Development setup
+
+You need a stable Rust toolchain from [rustup](https://rustup.rs/) with `rustfmt` and `clippy`, plus [cargo-deny](https://github.com/EmbarkStudios/cargo-deny). [actionlint](https://github.com/rhysd/actionlint) and [zizmor](https://docs.zizmor.sh/) are only needed when you change workflows.
+
+```sh
+rustup component add rustfmt clippy
+cargo install --locked cargo-deny
+```
+
+Before pushing, run what CI runs:
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+cargo deny check
+```
+
+Code follows [CODING_STANDARDS.md](CODING_STANDARDS.md).
+
+### Trying `canon validate`
+
+```sh
+cargo run -- validate tests/fixtures/valid
+```
+
+It prints a JSON report with `ok` and a list of `problems`, each with `entry`, `file`, `rule`, `message` and `severity`. Exit codes: `0` no errors, `1` errors found, `2` the catalog couldn't be read.
+
+Tests live in `tests/validate.rs`. Each one copies the valid fixture catalog, breaks one rule, and checks the report and exit code.
 
 ## Issues written with AI
 
