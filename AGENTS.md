@@ -4,6 +4,10 @@ Make AI coding predictable. Canon is a self-hosted catalog of tested, versioned 
 
 ## Rules
 
+### Code
+
+Follow [CODING_STANDARDS.md](CODING_STANDARDS.md). In particular: no comments unless they explain a non-obvious *why*, and every feature or fix comes with a test (a regression test for every bug fix).
+
 ### Commits
 
 Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `<type>(<optional scope>): <description>`.
