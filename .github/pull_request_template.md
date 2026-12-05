@@ -2,6 +2,15 @@
 
 Fixes #<!-- issue number -->
 
+<!-- PR group only (delete otherwise):
+Part <n>/<total> of #<issue>
+Previous: #<pr> · Next: #<pr>
+
+1. #<pr> <part title>
+2. #<pr> <part title>  ← this PR
+3. #<pr> <part title>
+-->
+
 ## What changed
 
 <!-- The smallest description (or screenshot/diagram) that shows the change. -->
@@ -25,6 +34,7 @@ Fixes #<!-- issue number -->
 ## Checklist
 
 - [ ] Linked to an agreed issue
+- [ ] Small enough to review in one sitting; part of a PR group if not
 - [ ] Tests added or updated
 - [ ] Security considerations answered
 - [ ] Docs updated if behaviour changed

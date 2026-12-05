@@ -13,6 +13,19 @@ Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `
 - Breaking changes: add `!` after the type/scope and a `BREAKING CHANGE:` footer
 - Applies to PR titles too, since squash merges use the PR title as the commit message
 
+### Pull requests
+
+All changes go through pull requests. Don't push to `main`. Creating a branch per PR is expected in this repo.
+
+- **Small PRs.** One reviewable idea per PR, ideally a few hundred lines at most. A PR must pass CI on its own.
+- **PR groups for bigger work.** When a ticket needs more than one PR, split it into a **PR group**: an ordered stack of small PRs, each built on the one before.
+  - **Plan the group first.** Before writing code, list the PRs in review order (e.g. 1. core types, 2. behaviour, 3. hardening, 4. docs) and post that list as a comment on the ticket.
+  - **Stack the branches.** PR 1 targets `main`; PR 2 targets PR 1's branch; and so on. Name branches `<issue>-<slug>/<n>-<part>`, e.g. `7-sandbox/1-plugin-interface`.
+  - **Order is visible.** Each PR body starts with `Part <n>/<total> of #<issue>`, followed by the previous and next PR, and the full group list with the current PR marked.
+  - **Review and merge in order,** bottom first. After a PR is squash-merged, rebase the next branch onto `main` (`git rebase --onto main <old-base-branch>`) so it doesn't carry already-merged commits, then retarget it to `main`.
+  - **Every PR in the group** still has a Conventional Commit title, tests for its part, and its own security considerations.
+- **Order PRs for the reviewer:** foundations before behaviour, behaviour before hardening and docs. Pure refactors or moves go in their own PR, never mixed with behaviour changes.
+
 ## Agent skills
 
 ### Issue tracker
