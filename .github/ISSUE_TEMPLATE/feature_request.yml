@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest a change to how Canon works. Describe the problem; the fix is ours to design.
+labels: ["needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Who's affected (agent, operator, contributor, maintainer) and how often.
+  - type: textarea
+    id: security
+    attributes:
+      label: Security impact
+      description: Does this touch untrusted input, permissions, secrets or network access? "None" is fine if true.

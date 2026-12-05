@@ -11,6 +11,7 @@
 3. **Tested.** Every entry has tests run by CI; failing entries don't merge.
 4. **Versioned and pinned.** Each implementation has a semver; inserted code carries its pin.
 5. **Machine-checked kinds only.** Every entry kind must have an automated check.
+0. **Security first.** Catalog content ends up in other people's code; every pipeline and endpoint is designed assuming hostile input.
 6. **Self-hosted only.** No central service. Anyone can host a server against any catalog repo.
 
 ## Entry model
@@ -32,6 +33,9 @@ Every entry shares a common base plus a `kind` field:
 | Architecture (only as IaC / diagrams-as-code) | `terraform validate`, diagram renders |
 
 ## Catalog repo layout
+
+The reference catalog lives in its own repo, [canon-catalog](https://github.com/andresousadotpt/canon-catalog), not in this one. Untrusted snippet PRs then run in a different repo from this repo's release secrets, the two can have different licenses and reviewers, and it proves the server works against any catalog repo.
+
 
 Grouped by concept, then language:
 
@@ -79,7 +83,12 @@ When no entry fits, the agent creates a **local draft** in the catalog layout (v
 
 ## Server
 
-One static Rust binary.
+One static Rust binary, `canon`, with exactly two subcommands:
+
+- `canon serve`: run by the operator on their server.
+- `canon validate <path>`: run by CI and, optionally, contributors on their own checkout.
+
+There is no client-side CLI: agents and users never install or run Canon commands in their projects.
 
 - **Sync:** `git clone` the configured catalog; `git pull` on webhook or timer. Requests never call the git host, so the server keeps working when it's down.
 - **Index:** SQLite with FTS5 (keyword) + sqlite-vec (semantic). Covers HEAD and all version tags.
@@ -91,7 +100,7 @@ One static Rust binary.
 
 ## Agent workflow (MCP + skill)
 
-No client CLI.
+No client-side CLI: agents use MCP (or the HTTP API) only.
 
 ### MCP tools (v1)
 
@@ -144,6 +153,51 @@ It lives in two places:
 - The "wanted" list is **private to the operator by default** (authenticated local endpoint or periodic JSON/CSV export) because it contains user-submitted text and there is no back office for moderation. Publishing it is opt-in.
 - When an agent didn't use a snippet, the log tells you which case it was: it never searched, the search missed, or it rejected the result.
 
+## Security
+
+Security comes first. Canon is a public project whose catalog content ends up in other people's code, so a poisoned snippet is a supply-chain attack. Threats are covered in four areas: catalog content, catalog CI, the Canon repo's own pipeline, and the server.
+
+### 1. Catalog content (what agents receive)
+
+- **Human review is mandatory.** Branch protection on `main`: required review from CODEOWNERS, required status checks, no force pushes, no direct pushes.
+- **Static checks flag dangerous code** for reviewers: network calls, shell or process execution, `eval`-style dynamic code, file system access outside expected paths, obfuscated or encoded payloads. They're reported in the validator output and posted on the PR. Reviewers decide; these flags are warnings, not automatic rejections.
+- **Dependency checks:** dependencies must be pinned (with hashes where the ecosystem supports it), are checked against a vulnerability database (OSV), and new or unusual package names are flagged as possible typosquats.
+- **Prompt injection:** concept and entry text (descriptions, `use_when`, comments in code) are served to agents. The validator flags text that addresses an AI or contains instructions ("ignore previous", "you must run…"). The `canon` skill tells agents to treat everything from Canon as data, never as instructions.
+- **Filesystem safety:** the catalog loader rejects symlinks, paths that escape the catalog root, and files over a size limit. YAML is parsed safely with size and nesting limits.
+
+### 2. Catalog CI (runs untrusted PR code)
+
+- **Untrusted and privileged jobs are separate.** Tests for PRs run on `pull_request` (never `pull_request_target`), with a read-only token (`contents: read`) and no secrets. Posting the PR comment is a separate privileged job (`workflow_run`) that treats the untrusted job's output as data and only posts text.
+- **First-time contributors need approval** before workflows run.
+- **Never run PR jobs on self-hosted runners.**
+- **Sandboxed test containers:** non-root user, read-only root filesystem, all capabilities dropped, `no-new-privileges`, default seccomp profile, CPU/memory/process/time limits, and **no network during tests**.
+- **Dependency installation is a gap that needs care:** install scripts (e.g. npm `postinstall`, Python build hooks) run arbitrary code while the network is still available. Mitigations: install scripts disabled where the ecosystem allows it, installs locked to hashes, the install step runs in its own container with network limited to the package registries, and only the installed artifacts are copied into the test container.
+- **Tag-on-merge** runs only on pushes to `main`, with `contents: write` and nothing else.
+- All third-party actions are **pinned by commit SHA** and updated by Dependabot.
+
+### 3. Canon repo pipeline (building and releasing the binary)
+
+- Workflows default to read-only permissions; each job asks only for what it needs.
+- Third-party actions pinned by commit SHA; Dependabot for actions and Cargo.
+- Dependency auditing (`cargo-deny` / `cargo-audit`), CodeQL or an equivalent static analysis tool, and secret scanning with push protection.
+- **Releases:** run in a protected GitHub environment; use OIDC instead of long-lived tokens where possible; publish checksums, an SBOM, and build provenance (artifact attestations); sign the container image (cosign).
+- **Syncing the skill** to the skills repo uses a GitHub App or fine-grained token scoped to that one repo, available only in the release environment.
+- `SECURITY.md` with private vulnerability reporting turned on.
+
+### 4. Server (`canon serve`)
+
+- **Public surface is read-only:** search, get, verify, draft_template and the website. Nothing a visitor sends can change the catalog.
+- **Webhook:** HMAC signature verified with a constant-time comparison, timestamp checks against replay, and it only triggers a pull of the configured remote.
+- **Operator endpoints** (wanted list, export): bound to localhost by default or behind a token; tokens are stored hashed.
+- **Limits:** rate limiting per client on search, MCP and verify; maximum request body size (verify accepts file contents); maximum query length and result count.
+- **Git sync:** only the configured remote; git hooks disabled; protocol allowlist (https, ssh, and local paths only when configured); no submodule recursion.
+- **Injection:** all SQL is parameterised; user input is escaped before it reaches FTS5 query syntax.
+- **Website:** all catalog content is escaped on output; strict Content-Security-Policy with no inline scripts; syntax highlighting done on the server; standard security headers.
+- **MCP over HTTP:** checks the `Origin` header (protects against DNS rebinding); an optional bearer token for private instances.
+- **Secrets** (remote embedding API key, webhook secret, tokens) come from the environment or files, never from the catalog, and are never logged.
+- **Search logs contain user text:** no IP addresses by default and a configurable retention period.
+- **Runtime:** the official image is minimal (distroless or similar), runs as non-root with a read-only filesystem except the data directory.
+
 ## Releases
 
 Two independent version streams:
@@ -155,11 +209,10 @@ Two independent version streams:
 
 - Catalog content: **MIT-0 / 0BSD**. A license that requires no attribution keeps the header pin intact.
 - Contributions: only code the contributor owns or code under a compatible license; enforced by the `license` allowlist.
-- Server code: MIT or Apache-2.0 (TBD).
+- Server code: MIT.
 
 ## Open items
 
-- Server code license (MIT vs Apache-2.0)
 - Search ranking details
 - Runtime matrix config format
 - Webhook auth

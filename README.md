@@ -20,13 +20,17 @@ AI agents regenerate the same code over and over, with varying quality. Canon gi
 
 ## Self-hosting
 
-Point your server at any catalog repo: the reference catalog or your own. Requests never hit the git host; the server serves from its local clone.
+Point your server at any catalog repo: the reference catalog, [canon-catalog](https://github.com/andresousadotpt/canon-catalog), or your own. Requests never hit the git host; the server serves from its local clone.
 
 ## Releases
 
 The Canon binary is released automatically from [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): commit types decide the next semver, and the changelog is generated from them.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Snippets go to [canon-catalog](https://github.com/andresousadotpt/canon-catalog). Report security problems privately: see [SECURITY.md](SECURITY.md). This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md).
+
 ## License
 
-- Server code: TBD (MIT or Apache-2.0)
+- Server code: [MIT](LICENSE)
 - Catalog content: MIT-0 / 0BSD (copy without attribution)

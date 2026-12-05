@@ -1,0 +1,17 @@
+# Rust
+/target/
+
+# Local data (SQLite index, clones)
+/data/
+*.db
+*.db-*
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
