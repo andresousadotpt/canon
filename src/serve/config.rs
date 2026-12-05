@@ -1,6 +1,7 @@
 use std::fs::File;
 use std::io::{self, Read};
 use std::net::SocketAddr;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -13,6 +14,24 @@ pub struct Config {
     pub listen: SocketAddr,
     pub data_dir: PathBuf,
     pub catalog: CatalogConfig,
+    #[serde(default)]
+    pub limits: Limits,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Limits {
+    pub requests_per_minute: NonZeroU32,
+    pub burst: NonZeroU32,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            requests_per_minute: NonZeroU32::new(120).unwrap_or(NonZeroU32::MIN),
+            burst: NonZeroU32::new(30).unwrap_or(NonZeroU32::MIN),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]

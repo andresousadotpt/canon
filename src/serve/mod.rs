@@ -6,6 +6,7 @@ mod sync;
 
 use std::fs;
 use std::io;
+use std::net::SocketAddr;
 use std::path::Path;
 
 pub use config::ConfigError;
@@ -48,11 +49,15 @@ pub fn run(config_path: &Path) -> Result<(), ServeError> {
             "canon serve: listening on http://{}",
             listener.local_addr()?
         );
-        axum::serve(listener, http::router(index))
-            .with_graceful_shutdown(async {
-                let _ = tokio::signal::ctrl_c().await;
-            })
-            .await
+        let app = http::router(index, config.limits);
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await
     })?;
     Ok(())
 }
