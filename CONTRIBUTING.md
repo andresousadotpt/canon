@@ -20,7 +20,8 @@ This repo is the **Canon server and validator** (the `canon` binary). Snippets l
 2. **Title follows [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)**: `<type>(<scope>): <description>`, e.g. `fix(server): reject webhook replays`. PRs are squash-merged, so the title becomes the commit on `main`, and releases are generated from those commits.
 3. **Tests come with the change.** Test through the public interfaces: `canon validate` and the `canon serve` HTTP API. See [docs/DESIGN.md](docs/DESIGN.md).
 4. **State the security considerations.** Security comes first in this project. The PR template asks what untrusted input the change touches, and whether it changes permissions, secrets or network access.
-5. **Leave versions and the changelog alone.** Releases set both automatically.
+5. **Keep PRs small.** One reviewable idea per PR. Bigger work is split into a **PR group**: an ordered stack of small PRs reviewed and merged bottom first. Each PR body says `Part <n>/<total> of #<issue>` and links the previous and next PR. See the Pull requests rule in [AGENTS.md](AGENTS.md).
+6. **Leave versions and the changelog alone.** Releases set both automatically.
 
 Development setup will be documented here once the first code lands.
 
