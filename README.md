@@ -1,6 +1,6 @@
 # Canon
 
-Self-hostable catalog of tested, versioned code snippets for AI agents. Git is the source of truth, PRs are submissions, CI is the gate. Served over MCP, an API and a website.
+Make AI coding predictable. Canon is a self-hosted catalog of tested, versioned snippets that agents search and insert unchanged, over MCP.
 
 > Status: design phase. See [docs/DESIGN.md](docs/DESIGN.md).
 
