@@ -236,6 +236,35 @@ fn missing_concept_yaml_is_rejected() {
     assert_eq!(code, 1);
 }
 
+#[test]
+fn id_that_differs_from_the_folder_path_is_rejected_under_the_folder_id() {
+    let catalog = broken_catalog(|root| {
+        edit(
+            root,
+            ENTRY_YAML,
+            "id: http-retry-backoff/python",
+            "id: http-retry-backoff/js",
+        );
+    });
+
+    let (code, report) = validate(catalog.path());
+
+    assert_eq!(
+        report,
+        json!({
+            "ok": false,
+            "problems": [{
+                "entry": "http-retry-backoff/python",
+                "file": ENTRY_YAML,
+                "rule": "id-mismatch",
+                "message": "`id` must be `http-retry-backoff/python` (the folder path), got `http-retry-backoff/js`",
+                "severity": "error",
+            }],
+        })
+    );
+    assert_eq!(code, 1);
+}
+
 #[rstest]
 #[case::code("code.py")]
 #[case::test_file("tests/test_example.py")]
@@ -280,6 +309,168 @@ fn kind_other_than_snippet_is_rejected() {
     assert_eq!(
         rules_and_files(&report),
         pairs(&[("unknown-kind", ENTRY_YAML)])
+    );
+}
+
+#[rstest]
+#[case::two_parts("1.0")]
+#[case::v_prefix("v1.0.0")]
+#[case::word("latest")]
+fn non_semver_version_is_rejected(#[case] version: &str) {
+    let catalog = broken_catalog(|root| {
+        edit(
+            root,
+            ENTRY_YAML,
+            "version: 1.0.0",
+            &format!("version: {version}"),
+        );
+    });
+
+    let (_, report) = validate(catalog.path());
+
+    assert_eq!(
+        rules_and_files(&report),
+        pairs(&[("invalid-version", ENTRY_YAML)])
+    );
+}
+
+#[rstest]
+#[case::attribution_required("MIT")]
+#[case::copyleft("GPL-3.0-only")]
+#[case::wrong_case("mit-0")]
+fn license_off_the_allowlist_is_rejected(#[case] license: &str) {
+    let catalog = broken_catalog(|root| {
+        edit(
+            root,
+            ENTRY_YAML,
+            "license: MIT-0",
+            &format!("license: {license}"),
+        );
+    });
+
+    let (_, report) = validate(catalog.path());
+
+    assert_eq!(
+        rules_and_files(&report),
+        pairs(&[("license-not-allowed", ENTRY_YAML)])
+    );
+}
+
+#[test]
+fn zero_bsd_license_is_accepted() {
+    let catalog = broken_catalog(|root| edit(root, ENTRY_YAML, "license: MIT-0", "license: 0BSD"));
+
+    let (code, report) = validate(catalog.path());
+
+    assert_eq!(code, 0, "{report:#}");
+}
+
+#[rstest]
+#[case::caret("\"^2.0.0\"")]
+#[case::lower_bound("\">=2.0\"")]
+#[case::tilde("~1.2")]
+#[case::star("\"*\"")]
+#[case::x_wildcard("1.x")]
+#[case::tag("latest")]
+#[case::alternatives("2.0.0 || 3.0.0")]
+#[case::empty("\"\"")]
+fn unpinned_dependency_is_rejected(#[case] version: &str) {
+    let catalog = broken_catalog(|root| {
+        edit(
+            root,
+            ENTRY_YAML,
+            "dependencies: {}",
+            &format!("dependencies:\n  requests: {version}"),
+        );
+    });
+
+    let (_, report) = validate(catalog.path());
+
+    assert_eq!(
+        rules_and_files(&report),
+        pairs(&[("unpinned-dependency", ENTRY_YAML)])
+    );
+}
+
+#[rstest]
+#[case::semver("2.32.3")]
+#[case::prerelease("1.0.0-rc.1")]
+#[case::two_parts("0.4")]
+fn exactly_pinned_dependency_is_accepted(#[case] version: &str) {
+    let catalog = broken_catalog(|root| {
+        edit(
+            root,
+            ENTRY_YAML,
+            "dependencies: {}",
+            &format!("dependencies:\n  requests: {version}"),
+        );
+    });
+
+    let (code, report) = validate(catalog.path());
+
+    assert_eq!(code, 0, "{report:#}");
+}
+
+#[rstest]
+#[case::no_range("python")]
+#[case::no_name("\">=3.11\"")]
+#[case::space("python 3.11")]
+#[case::caret("python^3")]
+#[case::dangling_comma("python>=3.11,")]
+fn runtime_without_a_range_is_rejected(#[case] runtime: &str) {
+    let catalog = broken_catalog(|root| {
+        edit(
+            root,
+            ENTRY_YAML,
+            "runtime: python>=3.11",
+            &format!("runtime: {runtime}"),
+        );
+    });
+
+    let (_, report) = validate(catalog.path());
+
+    assert_eq!(
+        rules_and_files(&report),
+        pairs(&[("invalid-runtime", ENTRY_YAML)])
+    );
+}
+
+#[rstest]
+#[case::upper_bound("python>=3.11,<4")]
+#[case::other_runtime("node>=20")]
+fn runtime_range_is_accepted(#[case] runtime: &str) {
+    let catalog = broken_catalog(|root| {
+        edit(
+            root,
+            ENTRY_YAML,
+            "runtime: python>=3.11",
+            &format!("runtime: \"{runtime}\""),
+        );
+    });
+
+    let (code, report) = validate(catalog.path());
+
+    assert_eq!(code, 0, "{report:#}");
+}
+
+#[test]
+fn duplicate_ids_are_rejected_on_every_entry() {
+    let catalog = broken_catalog(|root| {
+        copy_dir(
+            &root.join(ENTRY),
+            &root.join("snippets/http-retry-backoff/py"),
+        );
+    });
+
+    let (_, report) = validate(catalog.path());
+
+    assert_eq!(
+        rules_and_files(&report),
+        pairs(&[
+            ("duplicate-id", "snippets/http-retry-backoff/py/entry.yaml"),
+            ("duplicate-id", ENTRY_YAML),
+            ("id-mismatch", "snippets/http-retry-backoff/py/entry.yaml"),
+        ])
     );
 }
 
