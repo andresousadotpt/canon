@@ -33,7 +33,7 @@ The code explains itself through names, types and small functions. Comments are 
 - Problems in catalog content are data: they become `Problem`s in the report. An `Err` means Canon couldn't do its job, for example because the catalog root can't be read (project rule).
 - Module errors are `thiserror` enums; `main` turns them into a message and an exit code. ([anyhow vs thiserror](https://github.com/dtolnay/anyhow#comparison-to-thiserror), [Effective Rust: errors](https://effective-rust.com/errors.html))
 - **Never** `unwrap`, `expect`, `panic!`, `unreachable!`, indexing (`[]`) or string slicing in non-test code: hostile input must never crash the process. Enforced by Clippy. ([Effective Rust: panic](https://effective-rust.com/panic.html))
-- Tests may unwrap. Integration-test helpers declare it with a file-level `#![expect(clippy::unwrap_used, reason = "…")]`. On Clippy 1.100 and later, which treats all of `tests/` as test code, that expectation stops firing; then delete it. ([clippy.toml `allow-unwrap-in-tests`](https://doc.rust-lang.org/clippy/lint_configuration.html#allow-unwrap-in-tests))
+- Tests may unwrap, panic and index: `clippy.toml` allows it in test code, and Clippy 1.100 and later treats all of `tests/`, helpers included, as test code. Don't add `expect` attributes for it; CI uses the latest stable Clippy. ([clippy.toml `allow-unwrap-in-tests`](https://doc.rust-lang.org/clippy/lint_configuration.html#allow-unwrap-in-tests))
 - Propagate with `?`. Use `let … else` for expected early returns.
 
 ## Ownership and style

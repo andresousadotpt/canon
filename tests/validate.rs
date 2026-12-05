@@ -1,9 +1,3 @@
-#![expect(
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "test helpers fail loudly on broken setup"
-)]
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
