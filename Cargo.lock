@@ -106,6 +106,7 @@ dependencies = [
  "assert_cmd",
  "clap",
  "rstest",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",
