@@ -1,0 +1,10 @@
+id: http-retry-backoff/python
+kind: snippet
+version: 1.0.0
+status: stable
+runtime: python>=3.11
+license: MIT-0
+code: code.py
+example: tests/test_example.py
+dependencies: {}
+sources: []

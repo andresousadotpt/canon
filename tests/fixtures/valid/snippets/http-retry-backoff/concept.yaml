@@ -1,0 +1,13 @@
+title: HTTP retry with exponential backoff
+summary: Retry a failing call with exponential backoff.
+purpose: Retry transient failures without overwhelming the remote service.
+description: |
+  Calls an operation until it succeeds or the attempts run out, doubling
+  the delay between attempts.
+signature: retry(operation, attempts, base_delay) -> result
+use_when:
+  - The failure is transient, such as a timeout or a 503.
+avoid_when:
+  - The operation is not idempotent.
+tags: [http, retry]
+related: []
