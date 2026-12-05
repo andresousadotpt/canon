@@ -8,14 +8,21 @@ use serde::Deserialize;
 
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Config {
     pub listen: SocketAddr,
     pub data_dir: PathBuf,
-    pub catalog: CatalogConfig,
-    #[serde(default)]
+    pub remote: Remote,
     pub limits: Limits,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConfigFile {
+    listen: SocketAddr,
+    data_dir: PathBuf,
+    catalog: CatalogFile,
+    #[serde(default)]
+    limits: Limits,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -40,8 +47,87 @@ impl Default for Limits {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct CatalogConfig {
-    pub remote: String,
+struct CatalogFile {
+    remote: String,
+    #[serde(default)]
+    allow_local_remote: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Transport {
+    Https,
+    Ssh,
+    Local,
+}
+
+#[derive(Debug, Clone)]
+pub struct Remote {
+    url: String,
+    transport: Transport,
+}
+
+impl Remote {
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    pub fn transport(&self) -> Transport {
+        self.transport
+    }
+}
+
+impl TryFrom<CatalogFile> for Remote {
+    type Error = ConfigError;
+
+    // SECURITY: the remote is handed to git, so anything that is not plainly
+    // https, ssh or a local path is refused here, before git sees it. Git's
+    // own `protocol.*.allow` settings enforce the same list again.
+    fn try_from(file: CatalogFile) -> Result<Self, ConfigError> {
+        let url = file.remote;
+        let transport = transport_of(&url).ok_or(ConfigError::RemoteNotAllowed)?;
+        if transport == Transport::Local && !file.allow_local_remote {
+            return Err(ConfigError::LocalRemoteDisabled);
+        }
+        if has_credentials(&url, transport) {
+            return Err(ConfigError::RemoteCredentials);
+        }
+        Ok(Self { url, transport })
+    }
+}
+
+fn transport_of(url: &str) -> Option<Transport> {
+    if url.starts_with('-') || url.contains("::") {
+        return None;
+    }
+    if let Some((scheme, _)) = url.split_once("://") {
+        return match scheme {
+            "https" => Some(Transport::Https),
+            "ssh" => Some(Transport::Ssh),
+            "file" => Some(Transport::Local),
+            _ => None,
+        };
+    }
+    let is_scp_like = url
+        .find(':')
+        .is_some_and(|colon| url.find('/').is_none_or(|slash| colon < slash));
+    Some(if is_scp_like {
+        Transport::Ssh
+    } else {
+        Transport::Local
+    })
+}
+
+fn has_credentials(url: &str, transport: Transport) -> bool {
+    let after_scheme = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = after_scheme.split('/').next().unwrap_or_default();
+    let Some((userinfo, _)) = authority.rsplit_once('@') else {
+        return false;
+    };
+    match transport {
+        Transport::Https => true,
+        Transport::Ssh => userinfo.contains(':'),
+        Transport::Local => false,
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -54,6 +140,16 @@ pub enum ConfigError {
     NotUtf8,
     #[error("invalid config: {0}")]
     Invalid(#[from] toml::de::Error),
+    #[error("invalid config: catalog remote must use https, ssh or a local path")]
+    RemoteNotAllowed,
+    #[error(
+        "invalid config: local catalog remotes are disabled; set `allow_local_remote = true` under [catalog] to use one"
+    )]
+    LocalRemoteDisabled,
+    #[error(
+        "invalid config: credentials do not belong in the catalog remote; use a git credential helper or an ssh agent"
+    )]
+    RemoteCredentials,
 }
 
 pub fn load(path: &Path) -> Result<Config, ConfigError> {
@@ -65,5 +161,11 @@ pub fn load(path: &Path) -> Result<Config, ConfigError> {
         return Err(ConfigError::TooLarge);
     }
     let text = String::from_utf8(bytes).map_err(|_| ConfigError::NotUtf8)?;
-    Ok(toml::from_str(&text)?)
+    let file: ConfigFile = toml::from_str(&text)?;
+    Ok(Config {
+        listen: file.listen,
+        data_dir: file.data_dir,
+        remote: Remote::try_from(file.catalog)?,
+        limits: file.limits,
+    })
 }

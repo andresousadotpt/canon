@@ -121,8 +121,12 @@ impl Setup {
     }
 
     fn write_config(&self, extra: &str) {
+        self.write_config_with(&format!("allow_local_remote = true\n{extra}"));
+    }
+
+    fn write_config_with(&self, catalog_and_after: &str) {
         let config = format!(
-            "listen = \"127.0.0.1:0\"\ndata_dir = {:?}\n\n[catalog]\nremote = {:?}\n{extra}",
+            "listen = \"127.0.0.1:0\"\ndata_dir = {:?}\n\n[catalog]\nremote = {:?}\n{catalog_and_after}",
             self.data_dir().display().to_string(),
             self.remote,
         );
@@ -324,6 +328,52 @@ fn clone_runs_no_git_hooks_from_the_operator_config() {
     |s: &mut Setup| s.write_config("\n[limits]\nrequests_per_minute = 0\n"),
     "invalid config"
 )]
+#[case::local_remote_not_allowed(
+    |s: &mut Setup| s.write_config_with(""),
+    "local catalog remotes are disabled"
+)]
+#[case::file_url_not_allowed(
+    |s: &mut Setup| {
+        s.remote = format!("file://{}", s.remote);
+        s.write_config_with("");
+    },
+    "local catalog remotes are disabled"
+)]
+#[case::git_protocol(
+    |s: &mut Setup| {
+        s.remote = "git://example.com/catalog.git".into();
+        s.write_config("");
+    },
+    "catalog remote must use https, ssh or a local path"
+)]
+#[case::ext_transport(
+    |s: &mut Setup| {
+        s.remote = "ext::sh -c touch% /tmp/pwned".into();
+        s.write_config("");
+    },
+    "catalog remote must use https, ssh or a local path"
+)]
+#[case::plain_http(
+    |s: &mut Setup| {
+        s.remote = "http://example.com/catalog.git".into();
+        s.write_config("");
+    },
+    "catalog remote must use https, ssh or a local path"
+)]
+#[case::option_injection(
+    |s: &mut Setup| {
+        s.remote = "--upload-pack=touch /tmp/pwned".into();
+        s.write_config("");
+    },
+    "catalog remote must use https, ssh or a local path"
+)]
+#[case::password_in_url(
+    |s: &mut Setup| {
+        s.remote = "https://user:hunter2@example.com/catalog.git".into();
+        s.write_config("");
+    },
+    "credentials do not belong in the catalog remote"
+)]
 #[case::missing_remote(
     |s: &mut Setup| {
         s.remote = s.dir.path().join("missing").display().to_string();
@@ -503,4 +553,34 @@ fn query_string_over_4096_bytes_is_rejected() {
     let (status, body) = server.get(&format!("/api/get?id={}", "a".repeat(4097)));
 
     assert_eq!(status, 414, "{body}");
+}
+
+#[test]
+fn serve_refuses_a_clone_of_a_different_remote() {
+    let repo = catalog_repo();
+    let other = catalog_repo();
+    let mut setup = Setup::new(&repo);
+    drop(setup.start());
+    setup.remote = other.path().display().to_string();
+    setup.write_config("");
+
+    let (code, stderr) = setup.run_to_exit();
+
+    assert_eq!(code, 2, "{stderr}");
+    assert!(
+        stderr.contains("was cloned from a different remote"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn startup_errors_do_not_echo_remote_credentials() {
+    let repo = catalog_repo();
+    let mut setup = Setup::new(&repo);
+    setup.remote = "https://user:hunter2@example.com/catalog.git".into();
+    setup.write_config("");
+
+    let (_, stderr) = setup.run_to_exit();
+
+    assert!(!stderr.contains("hunter2"), "{stderr}");
 }
