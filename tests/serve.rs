@@ -185,15 +185,30 @@ struct Server {
 }
 
 impl Server {
-    fn get(&self, path_and_query: &str) -> (u16, Value) {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
+    fn agent() -> ureq::Agent {
+        ureq::Agent::config_builder()
             .http_status_as_error(false)
             .build()
-            .into();
-        let mut response = agent
+            .into()
+    }
+
+    fn get(&self, path_and_query: &str) -> (u16, Value) {
+        let response = Self::agent()
             .get(format!("{}{path_and_query}", self.base))
             .call()
             .unwrap();
+        Self::status_and_json(response)
+    }
+
+    fn post(&self, path: &str, body: &[u8]) -> (u16, Value) {
+        let response = Self::agent()
+            .post(format!("{}{path}", self.base))
+            .send(body)
+            .unwrap();
+        Self::status_and_json(response)
+    }
+
+    fn status_and_json(mut response: ureq::http::Response<ureq::Body>) -> (u16, Value) {
         let status = response.status().as_u16();
         let text = response.body_mut().read_to_string().unwrap();
         let body = serde_json::from_str(&text)
@@ -305,6 +320,10 @@ fn clone_runs_no_git_hooks_from_the_operator_config() {
 
 #[rstest]
 #[case::unknown_config_key(|s: &mut Setup| s.write_config("surprise = true\n"), "invalid config")]
+#[case::zero_rate_limit(
+    |s: &mut Setup| s.write_config("\n[limits]\nrequests_per_minute = 0\n"),
+    "invalid config"
+)]
 #[case::missing_remote(
     |s: &mut Setup| {
         s.remote = s.dir.path().join("missing").display().to_string();
@@ -418,4 +437,70 @@ fn search_without_letters_or_digits_is_a_bad_request() {
         body["error"],
         "the query has no letters or digits to search for"
     );
+}
+
+#[test]
+fn search_query_over_512_bytes_is_a_bad_request() {
+    let repo = catalog_repo();
+    let setup = Setup::new(&repo);
+    let server = setup.start();
+
+    let (status, body) = server.get(&format!("/api/search?q={}", "a".repeat(513)));
+
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(body["error"], "the query is longer than 512 bytes");
+}
+
+#[test]
+fn search_returns_at_most_50_results() {
+    let repo = catalog_repo_with(|root| {
+        for n in 0..51 {
+            add_concept(root, &format!("json-config-{n}"), CONFIG_CONCEPT);
+        }
+    });
+    let setup = Setup::new(&repo);
+    let server = setup.start();
+
+    let (status, body) = server.get("/api/search?q=json&limit=1000");
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(result_ids(&body).len(), 50);
+}
+
+#[test]
+fn request_body_over_64_kib_is_rejected() {
+    let repo = catalog_repo();
+    let setup = Setup::new(&repo);
+    let server = setup.start();
+
+    let (status, body) = server.post("/api/search", &vec![b'a'; 64 * 1024 + 1]);
+
+    assert_eq!(status, 413, "{body}");
+}
+
+#[test]
+fn client_over_its_rate_limit_is_told_to_slow_down() {
+    let repo = catalog_repo();
+    let setup = Setup::new(&repo);
+    setup.write_config("\n[limits]\nrequests_per_minute = 1\nburst = 2\n");
+    let server = setup.start();
+    let get = format!("/api/get?id={ENTRY_ID}");
+
+    let statuses = [server.get(&get).0, server.get(&get).0];
+    let (status, body) = server.get(&get);
+
+    assert_eq!(statuses, [200, 200]);
+    assert_eq!(status, 429, "{body}");
+    assert_eq!(body["error"], "too many requests; slow down");
+}
+
+#[test]
+fn query_string_over_4096_bytes_is_rejected() {
+    let repo = catalog_repo();
+    let setup = Setup::new(&repo);
+    let server = setup.start();
+
+    let (status, body) = server.get(&format!("/api/get?id={}", "a".repeat(4097)));
+
+    assert_eq!(status, 414, "{body}");
 }
