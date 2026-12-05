@@ -34,7 +34,7 @@ pub fn run(config_path: &Path) -> Result<(), ServeError> {
     let config = config::load(config_path)?;
     fs::create_dir_all(&config.data_dir)?;
     let clone = config.data_dir.join(CLONE_DIR);
-    sync::ensure_clone(&config.catalog.remote, &clone)?;
+    sync::ensure_clone(&config.remote, &clone)?;
     let index = Index::new(config.data_dir.join(INDEX_FILE));
     let indexed = index.rebuild(&clone)?;
     eprintln!("canon serve: indexed {} entries", indexed.entries);
