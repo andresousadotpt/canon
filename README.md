@@ -1,12 +1,12 @@
 # Canon
 
-Make AI coding predictable. Canon is a self-hosted catalog of tested, versioned snippets that agents search and insert unchanged, over MCP.
+Make AI coding predictable. Canon is a self-hosted catalog of tested, versioned snippets that agents search, adapt and pin, over MCP.
 
 > Status: design phase. See [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Why
 
-AI agents regenerate the same code over and over, with varying quality. Canon gives them a catalog of entries that are **tested, versioned, and inserted unchanged**, so the same problem gets the same proven code every time.
+AI agents regenerate the same code over and over, with varying quality. Canon gives them a catalog of entries that are **tested and versioned**. Agents start from the same proven code every time, adapt it to the project, and the pin records what they started from.
 
 ## How it works
 
@@ -16,11 +16,15 @@ AI agents regenerate the same code over and over, with varying quality. Canon gi
    - **MCP** for agents: `search`, `get`, `verify`, `draft_template`
    - **HTTP API**
    - a **read-only website** for browsing
-4. Agents insert snippets with a header pin (`catalog: <id>@<version> sha256:<hash>`) and confirm with `verify`.
+4. Agents insert snippets with a header pin (`catalog: <id>@<version> sha256:<hash>`), adapt them to the project, and call `verify` to report whether the code still matches the original or was adapted.
 
 ## Self-hosting
 
 Point your server at any catalog repo: the reference catalog or your own. Requests never hit the git host; the server serves from its local clone.
+
+## Releases
+
+The Canon binary is released automatically from [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): commit types decide the next semver, and the changelog is generated from them.
 
 ## License
 

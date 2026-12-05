@@ -1,6 +1,6 @@
 # Canon
 
-Make AI coding predictable. Canon is a self-hosted catalog of tested, versioned snippets that agents search and insert unchanged, over MCP. See `README.md` and `docs/DESIGN.md`.
+Make AI coding predictable. Canon is a self-hosted catalog of tested, versioned snippets that agents search, adapt and pin, over MCP. See `README.md` and `docs/DESIGN.md`.
 
 ## Rules
 

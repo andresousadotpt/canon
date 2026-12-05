@@ -2,12 +2,12 @@
 
 ## Goal
 
-**Predictable code.** Agents find a solved problem in the catalog, insert the code unchanged, and can verify later that it was not changed. Token efficiency and general knowledge retrieval are non-goals.
+**Predictable code.** Agents find a solved problem in the catalog and start from tested code instead of generating it from scratch. They adapt it to the project, and the pin records which version they started from and whether it was changed. Token efficiency and general knowledge retrieval are non-goals.
 
 ## Principles
 
 1. **Language-agnostic.** One catalog format; each language plugs in its own test runner.
-2. **Inserted unchanged.** Agents write the code exactly as served, with no rewording.
+2. **Start from the original, then adapt.** Agents insert the code exactly as served, then adapt it to the project (names, types, error handling, framework glue). The starting point is fixed, and the pin keeps track of where the code came from.
 3. **Tested.** Every entry has tests run by CI; failing entries don't merge.
 4. **Versioned and pinned.** Each implementation has a semver; inserted code carries its pin.
 5. **Machine-checked kinds only.** Every entry kind must have an automated check.
@@ -99,7 +99,7 @@ No client CLI.
 |---|---|
 | `search` | Keyword + semantic search, ranked |
 | `get id@version` | Exact code plus header pin |
-| `verify` | Accepts file contents → `match` / `modified` / `unknown` |
+| `verify` | Accepts file contents → `match` / `adapted` (with a diff against the original) / `unknown` |
 | `draft_template` | Returns the folder skeleton for a new submission |
 
 ### Header pin
@@ -110,12 +110,30 @@ No client CLI.
 catalog: http-retry-backoff/python@1.2.0 sha256:<hash of body>
 ```
 
-No lockfile; the header is the pin and can be grepped in any language. The hash covers the body, not the header line.
+No lockfile; the header is the pin and can be grepped in any language. The hash covers the original body as served, not the header line.
 
-### Skill rules
+The agent keeps the header after adapting the code. The hash then no longer matches, and that's expected: it tells you the code was adapted from that version.
+
+### Adapting
+
+Adapting snippets is expected, not a failure. The pin and `verify` exist to make adaptation visible, not to forbid it:
+
+- **Provenance:** you can always see which snippet and version a piece of code came from.
+- **Upgrades:** when a new version ships, compare it against the original to see what changed, then apply that change to the adapted copy.
+- **Feedback:** if agents keep making the same adaptation, the snippet needs a parameter or a new version.
+
+### `canon` skill
+
+A skill named `canon` teaches agents this workflow. Other skills (e.g. a retrospective skill) point to it instead of repeating the rules.
+
+It lives in two places:
+
+- **This repo** (`skills/canon/SKILL.md`), the source of truth. It's versioned with the server, so the skill always matches the MCP tools.
+- **[andresousadotpt/skills](https://github.com/andresousadotpt/skills)**, a copy for people who install skills from there. It's synced from this repo on each release, so the two can't drift.
+
 
 - Search before writing general-purpose code.
-- After writing a snippet, call `verify`.
+- Insert the snippet as served, adapt it, keep the header, then call `verify`.
 - When skipping a search result, say why (`no match` / `didn't fit: <reason>`).
 - If nothing fits, draft a new entry.
 
@@ -125,6 +143,13 @@ No lockfile; the header is the pin and can be grepped in any language. The hash 
 - No-result and no-pick searches go into a **"wanted" list**.
 - The "wanted" list is **private to the operator by default** (authenticated local endpoint or periodic JSON/CSV export) because it contains user-submitted text and there is no back office for moderation. Publishing it is opt-in.
 - When an agent didn't use a snippet, the log tells you which case it was: it never searched, the search missed, or it rejected the result.
+
+## Releases
+
+Two independent version streams:
+
+- **Catalog entries:** semver per implementation in `entry.yaml`, tagged `<concept>/<lang>@<version>` on merge (see above).
+- **Canon binary:** released automatically from [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) on `main` (semantic-release style): `fix` → patch, `feat` → minor, `!` / `BREAKING CHANGE:` → major. CI builds the binaries and the validator container image, publishes a GitHub release, and generates the changelog from the commits. Binary tags use the `v<version>` form so they can't collide with entry tags.
 
 ## Licensing
 
@@ -138,3 +163,5 @@ No lockfile; the header is the pin and can be grepped in any language. The hash 
 - Search ranking details
 - Runtime matrix config format
 - Webhook auth
+- How the `canon` skill copy is synced to the skills repo (release job opening a PR vs manual)
+- Release tool for the binary (semantic-release vs release-please vs cargo-dist + git-cliff)
