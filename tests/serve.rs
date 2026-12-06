@@ -1,8 +1,10 @@
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use rstest::rstest;
 use serde_json::{Value, json};
@@ -10,6 +12,10 @@ use tempfile::TempDir;
 
 const ENTRY_ID: &str = "http-retry-backoff/python";
 const CODE_SHA256: &str = "50615a52f267b399fed6cc579e1a1fc3575ed7e4dece3c34f17454cfecee7b0f";
+// A server that reaches the network (say, a broken remote check cloning example.com)
+// fails here instead of hanging the suite.
+const PROCESS_DEADLINE: Duration = Duration::from_secs(30);
+const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(20);
 
 fn valid_fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/valid")
@@ -153,33 +159,66 @@ impl Setup {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let mut stderr = BufReader::new(child.stderr.take().unwrap());
-        let mut seen = String::new();
-        let base = loop {
-            let mut line = String::new();
-            if stderr.read_line(&mut line).unwrap() == 0 {
-                let status = child.wait().unwrap();
-                panic!("canon serve exited ({status}) before listening:\n{seen}");
-            }
-            if let Some(url) = line.trim().strip_prefix("canon serve: listening on ") {
-                break url.to_string();
-            }
-            seen.push_str(&line);
-        };
+        let stderr = BufReader::new(child.stderr.take().unwrap());
+        let (lines, received) = mpsc::channel();
         thread::spawn(move || {
             for line in stderr.lines().map_while(Result::ok) {
-                eprintln!("[canon serve] {line}");
+                if let Err(mpsc::SendError(line)) = lines.send(line) {
+                    eprintln!("[canon serve] {line}");
+                }
             }
         });
+        let deadline = Instant::now() + PROCESS_DEADLINE;
+        let mut seen = String::new();
+        let base = loop {
+            match received.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(line) => {
+                    if let Some(url) = line.trim().strip_prefix("canon serve: listening on ") {
+                        break url.to_string();
+                    }
+                    seen.push_str(&line);
+                    seen.push('\n');
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    let status = child.wait().unwrap();
+                    panic!("canon serve exited ({status}) before listening:\n{seen}");
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    panic!("canon serve was not listening after {PROCESS_DEADLINE:?}:\n{seen}");
+                }
+            }
+        };
         Server { child, base }
     }
 
     fn run_to_exit(&self) -> (i32, String) {
-        let output = self.command().output().unwrap();
-        (
-            output.status.code().unwrap(),
-            String::from_utf8_lossy(&output.stderr).into_owned(),
-        )
+        let mut child = self
+            .command()
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stderr = child.stderr.take().unwrap();
+        let reader = thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = stderr.read_to_end(&mut bytes);
+            String::from_utf8_lossy(&bytes).into_owned()
+        });
+        let deadline = Instant::now() + PROCESS_DEADLINE;
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("canon serve had not exited after {PROCESS_DEADLINE:?}");
+            }
+            thread::sleep(EXIT_POLL_INTERVAL);
+        };
+        (status.code().unwrap(), reader.join().unwrap())
     }
 }
 
